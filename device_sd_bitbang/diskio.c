@@ -2,6 +2,7 @@
 #include "../FatFS/source/diskio.h"
 #include <stdint.h>
 #include <stdio.h>
+#include "sdcard.h"
 
 extern int sd_init();
 extern int sd_read_sectors(uint32_t lba, uint8_t *buffer, int count);
@@ -31,23 +32,23 @@ DRESULT disk_write(BYTE pdrv, const BYTE *buff, LBA_t sector, UINT count) {
 }
 
 DRESULT disk_ioctl(BYTE pdrv, BYTE cmd, void *buff) {
-	if (pdrv != DEV_SD) return RES_PARERR;
+    if (pdrv != DEV_SD) return RES_PARERR;
 
-	switch (cmd) {
-		case CTRL_SYNC:
-			return RES_OK;
-		case GET_SECTOR_COUNT:
-			*(DWORD*)buff = 32768; // Dummy: 16MB card (512 * 32768)
-			return RES_OK;
-		case GET_SECTOR_SIZE:
-			*(WORD*)buff = 512;
-			return RES_OK;
-		case GET_BLOCK_SIZE:
-			*(DWORD*)buff = 1;
-			return RES_OK;
-	}
+    switch (cmd) {
+        case CTRL_SYNC:
+            return RES_OK;
+        case GET_SECTOR_COUNT:
+            *(DWORD*)buff = sd_get_sector_count();  // Use getter
+            return RES_OK;
+        case GET_SECTOR_SIZE:
+            *(WORD*)buff = 512;
+            return RES_OK;
+        case GET_BLOCK_SIZE:
+            *(DWORD*)buff = sd_get_erase_block_size();  // Use getter
+            return RES_OK;
+    }
 
-	return RES_PARERR;
+    return RES_PARERR;
 }
 
 // Optional: implement if you want to support timestamps

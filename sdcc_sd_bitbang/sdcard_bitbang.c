@@ -55,6 +55,10 @@ __sfr __at(PORT_CS)	  spi_cs;
 
 static int card_is_sdhc = 0;
 static int spi_handle = -1;
+DWORD sd_sector_count = 0;
+DWORD sd_sector_count = 0;
+DWORD sd_erase_block_size = 1; // Default; may be refined
+
 FATFS fs;
 char sd_path[256] = "0:";  // Initial SD root directory
 
@@ -245,6 +249,50 @@ int sd_write_sectors(uint32_t sector, const uint8_t *buffer, uint32_t count) {
 	return 0;  // Success
 }
 
+// Helper function to be re-used in sd_init()
+void sd_read_csd_info(void) {
+    uint8_t csd[16];
+
+    // Read CSD register
+    SET_CS(0);
+    sd_send_command(CMD9, 0, 0xAF); // CMD9 = SEND_CSD
+    if (sd_wait_r1() != 0xFE) {
+        SET_CS(1);
+        return; // Failed to read CSD
+    }
+
+    for (int i = 0; i < 16; i++) {
+        csd[i] = spi_transfer(0xFF);
+    }
+
+    spi_transfer(0xFF); // CRC (2 bytes)
+    spi_transfer(0xFF);
+    SET_CS(1);
+    spi_transfer(0xFF); // Idle clock
+
+    if (card_is_sdhc) {
+        // CSD version 2.0
+        DWORD c_size = ((DWORD)(csd[7] & 0x3F) << 16) |
+                       ((DWORD)csd[8] << 8) |
+                       csd[9];
+        sd_sector_count = (c_size + 1) * 1024UL;
+        sd_erase_block_size = 64; // Conservative default
+    } else {
+        // CSD version 1.0
+        DWORD c_size = ((DWORD)(csd[6] & 0x03) << 10) |
+                       ((DWORD)csd[7] << 2) |
+                       ((csd[8] & 0xC0) >> 6);
+        DWORD c_size_mult = ((csd[9] & 0x03) << 1) | ((csd[10] & 0x80) >> 7);
+        DWORD block_len = 1 << (csd[5] & 0x0F);
+        DWORD mult = 1 << (c_size_mult + 2);
+        DWORD block_nr = (c_size + 1) * mult;
+        sd_sector_count = block_nr * (block_len / 512);
+        sd_erase_block_size = 32;
+    }
+
+    printf("Sector count: %lu\n", sd_sector_count);
+}
+
 int sd_init(void) {
 	const int max_attempts = 5;
 
@@ -330,6 +378,7 @@ int sd_init(void) {
 					}
 
 					printf("Card initialized (SD v2)\n");
+					sd_read_csd_info();
 					return 0;
 				}
 				delay_ms(1);
@@ -349,6 +398,7 @@ int sd_init(void) {
 				if (r1 == 0x00) {
 					card_is_sdhc = 0;
 					printf("Card initialized (SD v1)\n");
+					sd_read_csd_info();
 					return 0;
 				}
 				delay_ms(1);

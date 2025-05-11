@@ -21,11 +21,13 @@
 #include <pigpio.h>
 #include "../FatFS/source/ff.h" // FatFs library header
 #include "../FatFS/source/diskio.h" // Disk I/O library header
+#include "sdcard.h"
 
 // SD command constants
 #define CMD0  0
 #define CMD1  1
 #define CMD8  8
+#define CMD9  9
 #define CMD17 17
 #define CMD24 24  // Write single block command
 #define CMD25 25  // Write multiple blocks command
@@ -35,8 +37,18 @@
 
 static int card_is_sdhc = 0;
 static int spi_handle = -1;
-FATFS fs;
+DWORD sd_sector_count = 0;
+DWORD sd_erase_block_size = 1;
 char sd_path[256] = "0:";  // Initial SD root directory
+FATFS fs;
+
+DWORD sd_get_sector_count(void) {
+    return sd_sector_count;
+}
+
+DWORD sd_get_erase_block_size(void) {
+    return sd_erase_block_size;
+}
 
 // Bit-bang SPI transfer
 uint8_t spi_transfer(uint8_t data) {
@@ -180,6 +192,63 @@ int sd_write_sectors(uint32_t sector, const uint8_t *buffer, uint32_t count) {
 	return 0;  // Success
 }
 
+// Helper function to be re-used in sd_init()
+void sd_read_csd_info(void) {
+    uint8_t csd[16];
+    uint8_t token;
+    int timeout = 10000;
+
+    gpioWrite(CS_PIN, 0);
+    sd_send_command(CMD9, 0, 0xAF); // CMD9 = SEND_CSD
+
+    // Wait for data token 0xFE
+    do {
+        token = spi_transfer(0xFF);
+        timeout--;
+    } while (token != 0xFE && timeout > 0);
+
+    if (token != 0xFE) {
+        gpioWrite(CS_PIN, 1);
+        spi_transfer(0xFF);
+        printf("Failed to receive data token for CSD\n");
+        return;
+    }
+
+    for (int i = 0; i < 16; i++) {
+        csd[i] = spi_transfer(0xFF);
+    }
+
+    // Read CRC bytes (ignored)
+    spi_transfer(0xFF);
+    spi_transfer(0xFF);
+
+    gpioWrite(CS_PIN, 1);
+    spi_transfer(0xFF); // Extra 8 clocks
+
+    // Decode CSD
+    if (card_is_sdhc) {
+        // CSD version 2.0
+        DWORD c_size = ((DWORD)(csd[7] & 0x3F) << 16) |
+                       ((DWORD)csd[8] << 8) |
+                       csd[9];
+        sd_sector_count = (c_size + 1) * 1024UL;
+        sd_erase_block_size = 64; // Conservative default
+    } else {
+        // CSD version 1.0
+        DWORD c_size = ((DWORD)(csd[6] & 0x03) << 10) |
+                       ((DWORD)csd[7] << 2) |
+                       ((csd[8] & 0xC0) >> 6);
+        DWORD c_size_mult = ((csd[9] & 0x03) << 1) | ((csd[10] & 0x80) >> 7);
+        DWORD block_len = 1 << (csd[5] & 0x0F);
+        DWORD mult = 1 << (c_size_mult + 2);
+        DWORD block_nr = (c_size + 1) * mult;
+        sd_sector_count = block_nr * (block_len / 512);
+        sd_erase_block_size = 32;
+    }
+
+    printf("Sector count: %lu\n", sd_sector_count);
+}
+
 
 int sd_init(void) {
 	const int max_attempts = 5;
@@ -266,6 +335,7 @@ int sd_init(void) {
 						card_is_sdhc = 0;
 					}
 					printf("Card initialized (SD v2)\n");
+					sd_read_csd_info();
 					return 0;
 				}
 				usleep(1000);
@@ -281,6 +351,7 @@ int sd_init(void) {
 
 				if (r1 == 0x00) {
 					printf("Card initialized (SD v1)\n");
+					sd_read_csd_info();
 					return 0;
 				}
 				usleep(1000);
