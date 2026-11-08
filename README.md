@@ -1,6 +1,19 @@
 # SDCARD_C_LIBRARY
 This library brings together FatFS and low-level I/O functions to access SD card files and directories using either hardware SPI or bit-banged signals.
 
+## 📖 The Book
+
+This project is **Chapter 9, "SD Card C Library"**, in a book:
+
+**Chips, Code, and Cartridges: Turn Curiosity into Creation with 13 Hands-On Projects, from 8-bit Classics to FPGAs**
+
+It walks through thirteen of my own hardware and software projects, from 8-bit classics to FPGAs, for beginners and curious makers. Each chapter explains how one project works and how to build it, with colour diagrams and real code from its repository.
+
+### 👉 [Get the book on Amazon](https://link.amazon/B013Yaq9y)
+
+<sub>As an Amazon Associate, the author earns from qualifying purchases. Buying through this link
+supports these projects at no extra cost to you.</sub>
+
 ## Folders and Implementations
 ### `device_sd_spi`
 Implements SD card access using the Raspberry Pi's native SPI on GPIOs 8, 9, 10, and 11.
